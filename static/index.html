@@ -114,6 +114,21 @@
               class="bg-transparent border-0 p-0 text-xs text-white font-mono focus:ring-0 cursor-pointer" />
           </div>
 
+          <!-- Chart Basis Switcher Toggle (Daily / Per Trade) -->
+          <div class="flex items-center bg-[#121212] border border-neutral-800 rounded-xl p-0.5 text-xs font-mono"
+            data-purpose="chart-basis-toggle">
+            <button id="chart-basis-daily-btn" type="button"
+              class="px-2.5 py-1 rounded-lg font-semibold transition-all bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+              title="Show Cumulative PnL and Net PnL charts aggregated by day">
+              Daily
+            </button>
+            <button id="chart-basis-trade-btn" type="button"
+              class="px-2.5 py-1 rounded-lg font-semibold transition-all text-neutral-400 hover:text-white border border-transparent"
+              title="Show Cumulative PnL and Net PnL charts per trade">
+              Per Trade
+            </button>
+          </div>
+
           <!-- Currency Switcher Toggle (USDT / INR) -->
           <div class="flex items-center bg-[#121212] border border-neutral-800 rounded-xl p-0.5 text-xs font-mono">
             <button id="curr-usdt-btn" type="button"
@@ -248,7 +263,7 @@
           <!-- Chart Header Bar -->
           <div class="flex items-center justify-between gap-4 mb-4">
             <div>
-              <h2 class="text-lg font-bold text-white tracking-tight">Cumulative PnL</h2>
+              <h2 id="cumulative-chart-title" class="text-lg font-bold text-white tracking-tight">Daily Cumulative PnL</h2>
             </div>
             <div id="chart-total-pnl"
               class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-xs font-semibold shrink-0">
@@ -274,7 +289,7 @@
           <!-- Chart Header Bar -->
           <div class="flex items-center justify-between gap-4 mb-4">
             <div>
-              <h2 class="text-lg font-bold text-white tracking-tight">Daily Net PnL</h2>
+              <h2 id="bar-chart-title" class="text-lg font-bold text-white tracking-tight">Daily Net PnL</h2>
             </div>
             <div id="chart-trade-pnl-summary"
               class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-neutral-900 border border-neutral-800 text-neutral-300 font-mono text-xs font-semibold shrink-0">

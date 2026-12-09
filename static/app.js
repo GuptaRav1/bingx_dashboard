@@ -24,6 +24,7 @@
     calendarMonth: null, // 1-indexed (1=Jan, 12=Dec)
     currency: localStorage.getItem("preferred_currency") || "USDT", // "USDT" or "INR"
     inrRate: parseFloat(localStorage.getItem("inr_rate")) || 89.0, // USDT/INR exchange rate
+    chartBasis: localStorage.getItem("chart_basis") === "trade" ? "trade" : "daily", // "daily" or "trade"
   };
 
   // ---------------------------------------------------------------------------
@@ -177,6 +178,16 @@
     }
   }
 
+  const TOGGLE_BTN_ACTIVE =
+    "px-2.5 py-1 rounded-lg font-semibold transition-all bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
+  const TOGGLE_BTN_INACTIVE =
+    "px-2.5 py-1 rounded-lg font-semibold transition-all text-neutral-400 hover:text-white border border-transparent";
+
+  function applyToggleStyles(activeBtn, inactiveBtn) {
+    if (activeBtn) activeBtn.className = TOGGLE_BTN_ACTIVE;
+    if (inactiveBtn) inactiveBtn.className = TOGGLE_BTN_INACTIVE;
+  }
+
   function updateCurrencyUI() {
     const usdtBtn = document.getElementById("curr-usdt-btn");
     const inrBtn = document.getElementById("curr-inr-btn");
@@ -188,11 +199,9 @@
 
     if (usdtBtn && inrBtn) {
       if (state.currency === "INR") {
-        inrBtn.className = "px-2.5 py-1 rounded-lg font-semibold transition-all bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
-        usdtBtn.className = "px-2.5 py-1 rounded-lg font-semibold transition-all text-neutral-400 hover:text-white border border-transparent";
+        applyToggleStyles(inrBtn, usdtBtn);
       } else {
-        usdtBtn.className = "px-2.5 py-1 rounded-lg font-semibold transition-all bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
-        inrBtn.className = "px-2.5 py-1 rounded-lg font-semibold transition-all text-neutral-400 hover:text-white border border-transparent";
+        applyToggleStyles(usdtBtn, inrBtn);
       }
     }
 
@@ -212,8 +221,8 @@
     if (state.balance) renderBalance(state.balance);
     if (state.derived) {
       renderMetrics(state.derived.metrics, state.allPositions);
-      renderChart(state.derived.dailySeries);
-      renderTradeBarChart(state.derived.dailySeries);
+      renderChart();
+      renderTradeBarChart();
       renderCalendar(state.derived.calendar);
     }
     renderTable(state.allPositions);
@@ -231,6 +240,47 @@
     }
 
     updateCurrencyUI();
+  }
+
+  function updateChartBasisUI() {
+    const dailyBtn = document.getElementById("chart-basis-daily-btn");
+    const tradeBtn = document.getElementById("chart-basis-trade-btn");
+
+    if (dailyBtn && tradeBtn) {
+      if (state.chartBasis === "trade") {
+        applyToggleStyles(tradeBtn, dailyBtn);
+      } else {
+        applyToggleStyles(dailyBtn, tradeBtn);
+      }
+    }
+  }
+
+  function setChartBasis(basis) {
+    const normalized = basis === "trade" ? "trade" : "daily";
+    if (state.chartBasis === normalized) return;
+    state.chartBasis = normalized;
+    localStorage.setItem("chart_basis", normalized);
+    updateChartBasisUI();
+
+    if (state.derived) {
+      state.derived.chartPoints = normalized === "trade" ? state.derived.tradePoints : state.derived.dailySeries;
+    }
+    renderChart();
+    renderTradeBarChart();
+  }
+
+  function setupChartBasisToggle() {
+    const dailyBtn = document.getElementById("chart-basis-daily-btn");
+    const tradeBtn = document.getElementById("chart-basis-trade-btn");
+
+    if (dailyBtn) {
+      dailyBtn.addEventListener("click", () => setChartBasis("daily"));
+    }
+    if (tradeBtn) {
+      tradeBtn.addEventListener("click", () => setChartBasis("trade"));
+    }
+
+    updateChartBasisUI();
   }
 
   // ---------------------------------------------------------------------------
@@ -354,9 +404,26 @@
     return series;
   }
 
-  /** Cumulative PnL points (Daily granularity) */
+  /** Cumulative PnL points (Per-trade granularity, PRD Section 13.5) */
   function computeCumulativePoints(positions) {
-    return computeDailySeries(positions);
+    if (!positions || positions.length === 0) {
+      return [{ x: 0, y: 0, trade: null }];
+    }
+
+    const sorted = [...positions].sort((a, b) => (a.close_time || 0) - (b.close_time || 0));
+    let running = 0;
+    const points = [{ x: 0, y: 0, trade: null }];
+
+    sorted.forEach((t, idx) => {
+      running += t.net_pnl || 0;
+      points.push({
+        x: idx + 1,
+        y: running,
+        trade: t,
+      });
+    });
+
+    return points;
   }
 
   /** Calendar daily PnL mapping { "YYYY-MM-DD": { netPnl: number, count: number } } (PRD §13.6) */
@@ -467,6 +534,7 @@
   /** Master computation pipeline (SYSTEM_DESIGN.md Section 9) */
   function computeAll(positions) {
     const dailySeries = computeDailySeries(positions);
+    const tradePoints = computeCumulativePoints(positions);
     return {
       metrics: {
         winRate: computeWinRate(positions),
@@ -479,7 +547,8 @@
         duration: computeDurationStats(positions),
       },
       dailySeries: dailySeries,
-      chartPoints: dailySeries,
+      tradePoints: tradePoints,
+      chartPoints: state.chartBasis === "trade" ? tradePoints : dailySeries,
       calendar: computeCalendarData(positions),
     };
   }
@@ -660,21 +729,82 @@
     }
   }
 
+  function buildChartScales(isTrade, yTitle) {
+    return {
+      x: {
+        grid: { color: "rgba(255, 255, 255, 0.05)" },
+        ticks: {
+          color: "#737373",
+          font: { family: "JetBrains Mono, monospace", size: 11 },
+          maxTicksLimit: isTrade ? 15 : 12,
+        },
+        title: {
+          display: true,
+          text: isTrade ? "Trade #" : "Date",
+          color: "#A3A3A3",
+          font: { size: 11, weight: "bold" },
+        },
+      },
+      y: {
+        grid: { color: "rgba(255, 255, 255, 0.05)" },
+        ticks: {
+          color: "#737373",
+          font: { family: "JetBrains Mono, monospace", size: 11 },
+          callback: (val) => Number(val).toLocaleString(),
+        },
+        title: {
+          display: true,
+          text: yTitle,
+          color: "#A3A3A3",
+          font: { size: 11, weight: "bold" },
+        },
+      },
+    };
+  }
+
   function renderChart(seriesOrPositions) {
     const canvas = document.getElementById("pnl-chart");
     const badge = document.getElementById("chart-total-pnl");
+    const titleEl = document.getElementById("cumulative-chart-title");
     if (!canvas || typeof Chart === "undefined") return;
 
-    let daily = seriesOrPositions;
-    if (!daily || !Array.isArray(daily) || (daily.length > 0 && !("cumPnl" in daily[0]))) {
-      daily = computeDailySeries(state.allPositions);
+    const isTrade = state.chartBasis === "trade";
+    if (titleEl) {
+      titleEl.textContent = isTrade ? "Cumulative PnL (Per Trade)" : "Daily Cumulative PnL";
     }
 
     const prefix = getCurrencyPrefix();
     const unit = getCurrencyUnit();
     const d = getCurrencyDecimals();
 
-    const finalRaw = daily.length > 0 ? daily[daily.length - 1].cumPnl : 0;
+    let tradePoints = [];
+    let daily = [];
+    let finalRaw = 0;
+    let labels = [];
+    let dataValues = [];
+
+    if (isTrade) {
+      tradePoints =
+        Array.isArray(seriesOrPositions) && seriesOrPositions.length > 0 && "y" in seriesOrPositions[0]
+          ? seriesOrPositions
+          : state.derived && state.derived.tradePoints
+            ? state.derived.tradePoints
+            : computeCumulativePoints(state.allPositions);
+      finalRaw = tradePoints.length > 0 ? tradePoints[tradePoints.length - 1].y : 0;
+      labels = tradePoints.map((p) => (p.x === 0 ? "0" : `#${p.x}`));
+      dataValues = tradePoints.map((p) => toDisplayVal(p.y));
+    } else {
+      daily =
+        Array.isArray(seriesOrPositions) && seriesOrPositions.length > 0 && "cumPnl" in seriesOrPositions[0]
+          ? seriesOrPositions
+          : state.derived && state.derived.dailySeries
+            ? state.derived.dailySeries
+            : computeDailySeries(state.allPositions);
+      finalRaw = daily.length > 0 ? daily[daily.length - 1].cumPnl : 0;
+      labels = daily.length > 0 ? daily.map((item) => item.label) : ["No Data"];
+      dataValues = daily.length > 0 ? daily.map((item) => toDisplayVal(item.cumPnl)) : [0];
+    }
+
     const finalPnl = toDisplayVal(finalRaw);
     const isPositive = finalPnl >= 0;
 
@@ -687,9 +817,6 @@
         : "bg-rose-500/10 border border-rose-500/30 text-rose-400"
         }`;
     }
-
-    const labels = daily.length > 0 ? daily.map((item) => item.label) : ["No Data"];
-    const dataValues = daily.length > 0 ? daily.map((item) => toDisplayVal(item.cumPnl)) : [0];
 
     const strokeColor = isPositive ? "#00F0A8" : "#FF4D6D";
 
@@ -722,8 +849,8 @@
             backgroundColor: gradient,
             borderWidth: 2.5,
             fill: true,
-            tension: 0.15,
-            pointRadius: daily.length > 45 ? 0 : 3,
+            tension: isTrade ? 0 : 0.15,
+            pointRadius: isTrade ? (tradePoints.length > 60 ? 0 : 3) : (daily.length > 45 ? 0 : 3),
             pointHoverRadius: 6,
             pointBackgroundColor: strokeColor,
           },
@@ -733,36 +860,7 @@
         responsive: true,
         maintainAspectRatio: false,
         animation: { duration: 300 },
-        scales: {
-          x: {
-            grid: { color: "rgba(255, 255, 255, 0.05)" },
-            ticks: {
-              color: "#737373",
-              font: { family: 'JetBrains Mono, monospace', size: 11 },
-              maxTicksLimit: 12,
-            },
-            title: {
-              display: true,
-              text: "Date",
-              color: "#A3A3A3",
-              font: { size: 11, weight: "bold" },
-            },
-          },
-          y: {
-            grid: { color: "rgba(255, 255, 255, 0.05)" },
-            ticks: {
-              color: "#737373",
-              font: { family: 'JetBrains Mono, monospace', size: 11 },
-              callback: (val) => Number(val).toLocaleString(),
-            },
-            title: {
-              display: true,
-              text: "Cumulative PnL",
-              color: "#A3A3A3",
-              font: { size: 11, weight: "bold" },
-            },
-          },
-        },
+        scales: buildChartScales(isTrade, "Cumulative PnL"),
         plugins: {
           legend: { display: false },
           tooltip: {
@@ -776,12 +874,30 @@
             callbacks: {
               title: function (items) {
                 const idx = items[0].dataIndex;
+                if (isTrade) {
+                  const pt = tradePoints[idx];
+                  if (!pt || !pt.trade) return `Baseline (0 ${unit})`;
+                  return `Trade #${pt.x} (${pt.trade.symbol} ${pt.trade.direction})`;
+                }
                 const item = daily[idx];
                 if (!item) return "";
                 return item.fullLabel;
               },
               label: function (item) {
                 const idx = item.dataIndex;
+                if (isTrade) {
+                  const pt = tradePoints[idx];
+                  if (!pt || !pt.trade) return `Cum PnL: 0 ${unit}`;
+                  const cumVal = toDisplayVal(pt.y);
+                  const trdVal = toDisplayVal(pt.trade.net_pnl);
+                  const cumStr = `${cumVal >= 0 ? "+" : "-"}${prefix}${fmtNum(Math.abs(cumVal), d)} ${unit}`;
+                  const trdStr = `${trdVal >= 0 ? "+" : "-"}${prefix}${fmtNum(Math.abs(trdVal), d)} ${unit}`;
+                  return [
+                    `Cumulative PnL: ${cumStr}`,
+                    `Trade Net PnL: ${trdStr}`,
+                    `Closed: ${fmtIst(pt.trade.close_time)}`,
+                  ];
+                }
                 const day = daily[idx];
                 if (!day) return `Cum PnL: 0 ${unit}`;
                 const cumVal = toDisplayVal(day.cumPnl);
@@ -804,42 +920,92 @@
   function renderTradeBarChart(seriesOrPositions) {
     const canvas = document.getElementById("trade-pnl-chart");
     const summaryBadge = document.getElementById("chart-trade-pnl-summary");
+    const titleEl = document.getElementById("bar-chart-title");
     if (!canvas || typeof Chart === "undefined") return;
 
-    let daily = seriesOrPositions;
-    if (!daily || !Array.isArray(daily) || (daily.length > 0 && !("cumPnl" in daily[0]))) {
-      daily = computeDailySeries(state.allPositions);
+    const isTrade = state.chartBasis === "trade";
+    if (titleEl) {
+      titleEl.textContent = isTrade ? "Net PnL Per Trade" : "Daily Net PnL";
     }
 
     const prefix = getCurrencyPrefix();
     const unit = getCurrencyUnit();
     const d = getCurrencyDecimals();
 
-    let winDays = 0;
-    let lossDays = 0;
-    let totalTrades = 0;
-    daily.forEach((day) => {
-      if (day.netPnl > 0) winDays++;
-      else if (day.netPnl < 0) lossDays++;
-      totalTrades += day.count || 0;
-    });
+    let sortedTrades = [];
+    let daily = [];
+    let labels = [];
+    let dataValues = [];
 
-    if (summaryBadge) {
-      if (daily.length > 0) {
-        summaryBadge.innerHTML = `
-          <span>${daily.length} Days</span>
-          <span class="text-neutral-500 font-sans font-normal">|</span>
-          <span class="text-emerald-400 font-bold">${winDays}W</span>
-          <span class="text-neutral-500 font-sans font-normal">/</span>
-          <span class="text-rose-400 font-bold">${lossDays}L</span>
-          <span class="text-neutral-500 font-sans font-normal">|</span>
-          <span class="text-neutral-400 font-mono text-[11px]">${totalTrades} Trades</span>
-        `;
-        summaryBadge.className = "flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-900 border border-neutral-800 text-neutral-300 font-mono text-xs font-semibold shrink-0";
-      } else {
-        summaryBadge.innerHTML = `<span>0 Days</span>`;
-        summaryBadge.className = "flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-900 border border-neutral-800 text-neutral-400 font-mono text-xs font-semibold shrink-0";
+    if (isTrade) {
+      const list =
+        Array.isArray(seriesOrPositions) && seriesOrPositions.length > 0 && "net_pnl" in seriesOrPositions[0]
+          ? seriesOrPositions
+          : state.allPositions || [];
+      sortedTrades = [...list].sort((a, b) => (a.close_time || 0) - (b.close_time || 0));
+
+      let wins = 0;
+      let losses = 0;
+      sortedTrades.forEach((p) => {
+        if ((p.net_pnl || 0) > 0) wins++;
+        else if ((p.net_pnl || 0) < 0) losses++;
+      });
+
+      if (summaryBadge) {
+        if (sortedTrades.length > 0) {
+          summaryBadge.innerHTML = `
+            <span>${sortedTrades.length} Trades</span>
+            <span class="text-neutral-500 font-sans font-normal">|</span>
+            <span class="text-emerald-400 font-bold">${wins}W</span>
+            <span class="text-neutral-500 font-sans font-normal">/</span>
+            <span class="text-rose-400 font-bold">${losses}L</span>
+          `;
+          summaryBadge.className = "flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-900 border border-neutral-800 text-neutral-300 font-mono text-xs font-semibold shrink-0";
+        } else {
+          summaryBadge.innerHTML = `<span>0 Trades</span>`;
+          summaryBadge.className = "flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-900 border border-neutral-800 text-neutral-400 font-mono text-xs font-semibold shrink-0";
+        }
       }
+
+      labels = sortedTrades.length > 0 ? sortedTrades.map((_, idx) => `#${idx + 1}`) : ["No Data"];
+      dataValues = sortedTrades.length > 0 ? sortedTrades.map((p) => toDisplayVal(p.net_pnl || 0)) : [0];
+    } else {
+      daily =
+        Array.isArray(seriesOrPositions) && seriesOrPositions.length > 0 && "cumPnl" in seriesOrPositions[0]
+          ? seriesOrPositions
+          : state.derived && state.derived.dailySeries
+            ? state.derived.dailySeries
+            : computeDailySeries(state.allPositions);
+
+      let winDays = 0;
+      let lossDays = 0;
+      let totalTrades = 0;
+      daily.forEach((day) => {
+        if (day.netPnl > 0) winDays++;
+        else if (day.netPnl < 0) lossDays++;
+        totalTrades += day.count || 0;
+      });
+
+      if (summaryBadge) {
+        if (daily.length > 0) {
+          summaryBadge.innerHTML = `
+            <span>${daily.length} Days</span>
+            <span class="text-neutral-500 font-sans font-normal">|</span>
+            <span class="text-emerald-400 font-bold">${winDays}W</span>
+            <span class="text-neutral-500 font-sans font-normal">/</span>
+            <span class="text-rose-400 font-bold">${lossDays}L</span>
+            <span class="text-neutral-500 font-sans font-normal">|</span>
+            <span class="text-neutral-400 font-mono text-[11px]">${totalTrades} Trades</span>
+          `;
+          summaryBadge.className = "flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-900 border border-neutral-800 text-neutral-300 font-mono text-xs font-semibold shrink-0";
+        } else {
+          summaryBadge.innerHTML = `<span>0 Days</span>`;
+          summaryBadge.className = "flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-900 border border-neutral-800 text-neutral-400 font-mono text-xs font-semibold shrink-0";
+        }
+      }
+
+      labels = daily.length > 0 ? daily.map((item) => item.label) : ["No Data"];
+      dataValues = daily.length > 0 ? daily.map((item) => toDisplayVal(item.netPnl)) : [0];
     }
 
     if (state.tradeChartInstance) {
@@ -847,12 +1013,11 @@
       state.tradeChartInstance = null;
     }
 
-    const labels = daily.length > 0 ? daily.map((item) => item.label) : ["No Data"];
-    const dataValues = daily.length > 0 ? daily.map((item) => toDisplayVal(item.netPnl)) : [0];
     const bgColors = dataValues.map((val) =>
       val >= 0 ? "rgba(0, 240, 168, 0.85)" : "rgba(255, 77, 109, 0.85)"
     );
     const borderColors = dataValues.map((val) => (val >= 0 ? "#00F0A8" : "#FF4D6D"));
+    const itemCount = isTrade ? sortedTrades.length : daily.length;
 
     const ctx = canvas.getContext("2d");
     state.tradeChartInstance = new Chart(ctx, {
@@ -861,13 +1026,13 @@
         labels: labels,
         datasets: [
           {
-            label: "Daily Net PnL",
+            label: isTrade ? "Net PnL" : "Daily Net PnL",
             data: dataValues,
             backgroundColor: bgColors,
             borderColor: borderColors,
-            borderWidth: daily.length > 50 ? 0 : 1,
+            borderWidth: itemCount > 50 ? 0 : 1,
             borderRadius: 4,
-            maxBarThickness: 36,
+            maxBarThickness: isTrade ? 32 : 36,
           },
         ],
       },
@@ -875,36 +1040,7 @@
         responsive: true,
         maintainAspectRatio: false,
         animation: { duration: 300 },
-        scales: {
-          x: {
-            grid: { color: "rgba(255, 255, 255, 0.05)" },
-            ticks: {
-              color: "#737373",
-              font: { family: 'JetBrains Mono, monospace', size: 11 },
-              maxTicksLimit: 12,
-            },
-            title: {
-              display: true,
-              text: "Date",
-              color: "#A3A3A3",
-              font: { size: 11, weight: "bold" },
-            },
-          },
-          y: {
-            grid: { color: "rgba(255, 255, 255, 0.05)" },
-            ticks: {
-              color: "#737373",
-              font: { family: 'JetBrains Mono, monospace', size: 11 },
-              callback: (val) => Number(val).toLocaleString(),
-            },
-            title: {
-              display: true,
-              text: "Net PnL",
-              color: "#A3A3A3",
-              font: { size: 11, weight: "bold" },
-            },
-          },
-        },
+        scales: buildChartScales(isTrade, "Net PnL"),
         plugins: {
           legend: { display: false },
           tooltip: {
@@ -918,12 +1054,32 @@
             callbacks: {
               title: function (items) {
                 const idx = items[0].dataIndex;
+                if (isTrade) {
+                  const t = sortedTrades[idx];
+                  if (!t) return "";
+                  return `Trade #${idx + 1} (${t.symbol} ${t.direction})`;
+                }
                 const day = daily[idx];
                 if (!day) return "";
                 return day.fullLabel;
               },
               label: function (item) {
                 const idx = item.dataIndex;
+                if (isTrade) {
+                  const t = sortedTrades[idx];
+                  if (!t) return "";
+                  const netVal = toDisplayVal(t.net_pnl);
+                  const grossVal = toDisplayVal(t.gross_pnl);
+                  const feeVal = toDisplayVal(t.fees);
+                  const netSign = netVal >= 0 ? "+" : "-";
+                  const grossSign = grossVal >= 0 ? "+" : "-";
+                  return [
+                    `Net PnL: ${netSign}${prefix}${fmtNum(Math.abs(netVal), d)} ${unit}`,
+                    `Gross PnL: ${grossSign}${prefix}${fmtNum(Math.abs(grossVal), d)} ${unit}`,
+                    `Fee: ${prefix}${fmtNum(feeVal, d)} ${unit}`,
+                    `Closed: ${fmtIst(t.close_time)}`,
+                  ];
+                }
                 const day = daily[idx];
                 if (!day) return "";
                 const netVal = toDisplayVal(day.netPnl);
@@ -1511,8 +1667,8 @@
 
       // Render all widgets (SYSTEM_DESIGN.md Section 9)
       renderMetrics(state.derived.metrics, state.allPositions);
-      renderChart(state.derived.dailySeries);
-      renderTradeBarChart(state.derived.dailySeries);
+      renderChart();
+      renderTradeBarChart();
       renderCalendar(state.derived.calendar);
       renderTable(state.allPositions);
 
@@ -1712,6 +1868,7 @@
     state.calendarYear = parseInt(toDateParts[0], 10);
     state.calendarMonth = parseInt(toDateParts[1], 10);
 
+    setupChartBasisToggle();
     setupCurrencyToggle();
     fetchInrRate();
 
