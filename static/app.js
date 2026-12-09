@@ -24,7 +24,6 @@
     calendarMonth: null, // 1-indexed (1=Jan, 12=Dec)
     currency: localStorage.getItem("preferred_currency") || "USDT", // "USDT" or "INR"
     inrRate: parseFloat(localStorage.getItem("inr_rate")) || 89.0, // USDT/INR exchange rate
-    metricsBasis: localStorage.getItem("metrics_basis") === "day" ? "day" : "trade", // "trade" or "day"
   };
 
   // ---------------------------------------------------------------------------
@@ -178,16 +177,6 @@
     }
   }
 
-  const TOGGLE_BTN_ACTIVE =
-    "px-2.5 py-1 rounded-lg font-semibold transition-all bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
-  const TOGGLE_BTN_INACTIVE =
-    "px-2.5 py-1 rounded-lg font-semibold transition-all text-neutral-400 hover:text-white border border-transparent";
-
-  function applyToggleStyles(activeBtn, inactiveBtn) {
-    if (activeBtn) activeBtn.className = TOGGLE_BTN_ACTIVE;
-    if (inactiveBtn) inactiveBtn.className = TOGGLE_BTN_INACTIVE;
-  }
-
   function updateCurrencyUI() {
     const usdtBtn = document.getElementById("curr-usdt-btn");
     const inrBtn = document.getElementById("curr-inr-btn");
@@ -199,9 +188,11 @@
 
     if (usdtBtn && inrBtn) {
       if (state.currency === "INR") {
-        applyToggleStyles(inrBtn, usdtBtn);
+        inrBtn.className = "px-2.5 py-1 rounded-lg font-semibold transition-all bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
+        usdtBtn.className = "px-2.5 py-1 rounded-lg font-semibold transition-all text-neutral-400 hover:text-white border border-transparent";
       } else {
-        applyToggleStyles(usdtBtn, inrBtn);
+        usdtBtn.className = "px-2.5 py-1 rounded-lg font-semibold transition-all bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
+        inrBtn.className = "px-2.5 py-1 rounded-lg font-semibold transition-all text-neutral-400 hover:text-white border border-transparent";
       }
     }
 
@@ -209,45 +200,6 @@
     document.querySelectorAll(".currency-unit-label").forEach((el) => {
       el.textContent = state.currency === "INR" ? "INR" : "USDT";
     });
-  }
-
-  function updateBasisUI() {
-    const tradeBtn = document.getElementById("basis-trade-btn");
-    const dayBtn = document.getElementById("basis-day-btn");
-    if (tradeBtn && dayBtn) {
-      if (state.metricsBasis === "day") {
-        applyToggleStyles(dayBtn, tradeBtn);
-      } else {
-        applyToggleStyles(tradeBtn, dayBtn);
-      }
-    }
-  }
-
-  function setMetricsBasis(basis) {
-    const normalized = basis === "day" ? "day" : "trade";
-    if (state.metricsBasis === normalized) return;
-    state.metricsBasis = normalized;
-    localStorage.setItem("metrics_basis", normalized);
-    updateBasisUI();
-
-    if (state.derived && state.derived.metricsByBasis) {
-      state.derived.metrics = state.derived.metricsByBasis[normalized];
-      renderMetrics(state.derived.metrics, state.allPositions);
-    }
-  }
-
-  function setupBasisToggle() {
-    const tradeBtn = document.getElementById("basis-trade-btn");
-    const dayBtn = document.getElementById("basis-day-btn");
-
-    if (tradeBtn) {
-      tradeBtn.addEventListener("click", () => setMetricsBasis("trade"));
-    }
-    if (dayBtn) {
-      dayBtn.addEventListener("click", () => setMetricsBasis("day"));
-    }
-
-    updateBasisUI();
   }
 
   function setCurrency(currency) {
@@ -286,28 +238,23 @@
   // ---------------------------------------------------------------------------
 
   /** Win rate: wins / total × 100 (breakevens count as non-wins) */
-  function computeWinRateFromPnls(pnls) {
-    if (!pnls || pnls.length === 0) return null;
-    let wins = 0;
-    for (const v of pnls) {
-      if (v > 0) wins++;
-    }
-    return ((wins / pnls.length) * 100).toFixed(2) + "%";
-  }
-
   function computeWinRate(positions) {
     if (!positions || positions.length === 0) return null;
-    return computeWinRateFromPnls(positions.map((p) => p.net_pnl || 0));
+    let wins = 0;
+    for (const p of positions) {
+      if (p.net_pnl > 0) wins++;
+    }
+    return ((wins / positions.length) * 100).toFixed(2) + "%";
   }
 
   /** Profit factor: Σ gains / |Σ losses| */
-  function computeProfitFactorFromPnls(pnls) {
-    if (!pnls || pnls.length === 0) return null;
+  function computeProfitFactor(positions) {
+    if (!positions || positions.length === 0) return null;
     let gains = 0;
     let losses = 0;
-    for (const v of pnls) {
-      if (v > 0) gains += v;
-      else if (v < 0) losses += Math.abs(v);
+    for (const p of positions) {
+      if (p.net_pnl > 0) gains += p.net_pnl;
+      else if (p.net_pnl < 0) losses += Math.abs(p.net_pnl);
     }
     if (losses === 0 && gains > 0) return "∞";
     if (losses === 0 && gains === 0) return null;
@@ -315,35 +262,29 @@
     return pf.toFixed(2).replace(/\.?0+$/, "");
   }
 
-  function computeProfitFactor(positions) {
-    if (!positions || positions.length === 0) return null;
-    return computeProfitFactorFromPnls(positions.map((p) => p.net_pnl || 0));
-  }
-
-  /** Average PnL: sum(pnl) / count */
-  function computeAvgPnlFromPnls(pnls) {
-    if (!pnls || pnls.length === 0) return null;
-    const totalPnl = pnls.reduce((acc, v) => acc + v, 0);
-    return totalPnl / pnls.length;
-  }
-
+  /** Average PnL per trade: sum(net_pnl) / count(trades) */
   function computeAvgPnl(positions) {
     if (!positions || positions.length === 0) return null;
-    return computeAvgPnlFromPnls(positions.map((p) => p.net_pnl || 0));
+    const totalPnl = positions.reduce((acc, p) => acc + (p.net_pnl || 0), 0);
+    return totalPnl / positions.length;
   }
 
-  /** Longest win and loss streaks from chronologically ordered PnL series (PRD Section 13.4) */
-  function computeStreaksFromOrderedPnls(orderedPnls) {
-    if (!orderedPnls || orderedPnls.length === 0) {
+  /** Longest win and loss streaks (PRD Section 13.4) */
+  function computeLongestStreaks(positions) {
+    if (!positions || positions.length === 0) {
       return { win: null, loss: null };
     }
+
+    // Sort ascending by close_time
+    const sorted = [...positions].sort((a, b) => (a.close_time || 0) - (b.close_time || 0));
 
     let maxWin = 0;
     let maxLoss = 0;
     let curWin = 0;
     let curLoss = 0;
 
-    for (const pnl of orderedPnls) {
+    for (const t of sorted) {
+      const pnl = t.net_pnl || 0;
       if (pnl > 0) {
         curWin += 1;
         curLoss = 0;
@@ -357,14 +298,6 @@
     }
 
     return { win: maxWin, loss: maxLoss };
-  }
-
-  function computeLongestStreaks(positions) {
-    if (!positions || positions.length === 0) {
-      return { win: null, loss: null };
-    }
-    const sorted = [...positions].sort((a, b) => (a.close_time || 0) - (b.close_time || 0));
-    return computeStreaksFromOrderedPnls(sorted.map((t) => t.net_pnl || 0));
   }
 
   /** Daily series aggregation for Daily Net PnL Bar Chart & Daily Cumulative Curve */
@@ -445,16 +378,17 @@
     return map;
   }
 
-  /** Max Drawdown (MDD) in USDT from chronologically ordered PnL series (Peak-to-Trough) */
-  function computeMaxDrawdownFromOrderedPnls(orderedPnls) {
-    if (!orderedPnls || orderedPnls.length === 0) return { val: null, peak: 0 };
+  /** Max Drawdown (MDD) in USDT (Peak-to-Trough) */
+  function computeMaxDrawdown(positions) {
+    if (!positions || positions.length === 0) return { val: null, peak: 0 };
 
+    const sorted = [...positions].sort((a, b) => (a.close_time || 0) - (b.close_time || 0));
     let running = 0;
     let peak = 0;
     let mdd = 0;
 
-    for (const pnl of orderedPnls) {
-      running += pnl;
+    for (const t of sorted) {
+      running += t.net_pnl || 0;
       if (running > peak) {
         peak = running;
       }
@@ -467,16 +401,10 @@
     return { val: mdd, peak: peak };
   }
 
-  function computeMaxDrawdown(positions) {
-    if (!positions || positions.length === 0) return { val: null, peak: 0 };
-    const sorted = [...positions].sort((a, b) => (a.close_time || 0) - (b.close_time || 0));
-    return computeMaxDrawdownFromOrderedPnls(sorted.map((t) => t.net_pnl || 0));
-  }
-
-  /** Total Fees Paid, Fee Drag %, and per-trade / per-day averages */
-  function computeFeeStats(positions, dailySeries) {
+  /** Total Fees Paid and Fee Drag % */
+  function computeFeeStats(positions) {
     if (!positions || positions.length === 0) {
-      return { totalFees: null, grossProfit: null, feeDrag: null, avgPerTrade: null, avgPerDay: null };
+      return { totalFees: null, grossProfit: null, feeDrag: null };
     }
 
     let totalFees = 0;
@@ -490,11 +418,8 @@
     }
 
     const feeDrag = grossProfit > 0 ? (totalFees / grossProfit) * 100 : null;
-    const avgPerTrade = totalFees / positions.length;
-    const dayCount = dailySeries && dailySeries.length > 0 ? dailySeries.length : 0;
-    const avgPerDay = dayCount > 0 ? totalFees / dayCount : null;
 
-    return { totalFees, grossProfit, feeDrag, avgPerTrade, avgPerDay };
+    return { totalFees, grossProfit, feeDrag };
   }
 
   /** Formats duration in milliseconds into a concise readable string */
@@ -539,75 +464,20 @@
     return { avg, winAvg, lossAvg };
   }
 
-  /** Average daily trade holding time across all, winning, and losing days */
-  function computeDailyDurationStats(dailySeries) {
-    if (!dailySeries || dailySeries.length === 0) {
-      return { avg: null, winAvg: null, lossAvg: null };
-    }
-
-    const dayAverages = [];
-    for (const day of dailySeries) {
-      const valid = (day.trades || []).filter((p) => p.open_time && p.close_time && p.close_time >= p.open_time);
-      if (valid.length === 0) continue;
-      const dayAvg = valid.reduce((acc, p) => acc + (p.close_time - p.open_time), 0) / valid.length;
-      dayAverages.push({ netPnl: day.netPnl, avgDur: dayAvg });
-    }
-
-    if (dayAverages.length === 0) {
-      return { avg: null, winAvg: null, lossAvg: null };
-    }
-
-    const avg = dayAverages.reduce((acc, d) => acc + d.avgDur, 0) / dayAverages.length;
-    const winDays = dayAverages.filter((d) => d.netPnl > 0);
-    const winAvg = winDays.length > 0 ? winDays.reduce((acc, d) => acc + d.avgDur, 0) / winDays.length : null;
-    const lossDays = dayAverages.filter((d) => d.netPnl < 0);
-    const lossAvg = lossDays.length > 0 ? lossDays.reduce((acc, d) => acc + d.avgDur, 0) / lossDays.length : null;
-
-    return { avg, winAvg, lossAvg };
-  }
-
-  /** Computes metrics object for either "trade" or "day" basis */
-  function computeMetricsForBasis(positions, dailySeries, basis) {
-    const isDay = basis === "day";
-    const sortedTrades = [...(positions || [])].sort((a, b) => (a.close_time || 0) - (b.close_time || 0));
-    const orderedPnls = isDay
-      ? (dailySeries || []).map((d) => d.netPnl || 0)
-      : sortedTrades.map((t) => t.net_pnl || 0);
-
-    let wins = 0;
-    let losses = 0;
-    for (const v of orderedPnls) {
-      if (v > 0) wins++;
-      else if (v < 0) losses++;
-    }
-
-    const streaks = computeStreaksFromOrderedPnls(orderedPnls);
-    return {
-      basis: isDay ? "day" : "trade",
-      wins: wins,
-      losses: losses,
-      totalCount: orderedPnls.length,
-      winRate: computeWinRateFromPnls(orderedPnls),
-      profitFactor: computeProfitFactorFromPnls(orderedPnls),
-      avgPnl: computeAvgPnlFromPnls(orderedPnls),
-      longestWin: streaks.win,
-      longestLoss: streaks.loss,
-      mdd: computeMaxDrawdownFromOrderedPnls(orderedPnls),
-      fees: computeFeeStats(positions, dailySeries),
-      duration: isDay ? computeDailyDurationStats(dailySeries) : computeDurationStats(positions),
-    };
-  }
-
   /** Master computation pipeline (SYSTEM_DESIGN.md Section 9) */
   function computeAll(positions) {
     const dailySeries = computeDailySeries(positions);
-    const metricsByBasis = {
-      trade: computeMetricsForBasis(positions, dailySeries, "trade"),
-      day: computeMetricsForBasis(positions, dailySeries, "day"),
-    };
     return {
-      metrics: metricsByBasis[state.metricsBasis] || metricsByBasis.trade,
-      metricsByBasis: metricsByBasis,
+      metrics: {
+        winRate: computeWinRate(positions),
+        profitFactor: computeProfitFactor(positions),
+        avgPnl: computeAvgPnl(positions),
+        longestWin: computeLongestStreaks(positions).win,
+        longestLoss: computeLongestStreaks(positions).loss,
+        mdd: computeMaxDrawdown(positions),
+        fees: computeFeeStats(positions),
+        duration: computeDurationStats(positions),
+      },
       dailySeries: dailySeries,
       chartPoints: dailySeries,
       calendar: computeCalendarData(positions),
@@ -638,17 +508,7 @@
 
   function renderMetrics(metrics, positions) {
     const posList = positions || state.allPositions || [];
-    const isDay = (metrics && metrics.basis ? metrics.basis : state.metricsBasis) === "day";
-    const totalCount = metrics && metrics.totalCount !== undefined ? metrics.totalCount : posList.length;
-
-    let wins = metrics && metrics.wins !== undefined ? metrics.wins : 0;
-    let losses = metrics && metrics.losses !== undefined ? metrics.losses : 0;
-    if (!metrics || metrics.wins === undefined) {
-      posList.forEach((p) => {
-        if (p.net_pnl > 0) wins++;
-        else if (p.net_pnl < 0) losses++;
-      });
-    }
+    const totalCount = posList.length;
 
     // Win Rate & Radial indicator
     const wrEl = document.getElementById("metric-win-rate");
@@ -656,9 +516,15 @@
     const subEl = document.getElementById("metric-win-rate-subtitle");
     const circleEl = document.getElementById("metric-win-rate-circle");
 
-    const unitLabelPlural = isDay ? (totalCount === 1 ? "day" : "days") : (totalCount === 1 ? "trade" : "trades");
     if (wrEl) wrEl.textContent = metrics.winRate !== null ? metrics.winRate : "—";
-    if (totalEl) totalEl.textContent = `${totalCount} ${unitLabelPlural}`;
+    if (totalEl) totalEl.textContent = `${totalCount} total`;
+
+    let wins = 0;
+    let losses = 0;
+    posList.forEach((p) => {
+      if (p.net_pnl > 0) wins++;
+      else if (p.net_pnl < 0) losses++;
+    });
 
     const winPct = totalCount > 0 ? ((wins / totalCount) * 100).toFixed(1) : "0";
     if (circleEl) {
@@ -674,14 +540,13 @@
           <span class="text-neutral-400 font-mono">(${winPct}%)</span>
         `;
       } else {
-        subEl.innerHTML = `<span class="text-neutral-500">${isDay ? "green days / total days" : "wins / total trades"}</span>`;
+        subEl.innerHTML = `<span class="text-neutral-500">wins / total trades</span>`;
       }
     }
 
     // Profit Factor
     const pfEl = document.getElementById("metric-profit-factor");
     const pfBadge = document.getElementById("metric-profit-factor-badge");
-    const pfSub = document.getElementById("metric-profit-factor-subtitle");
     if (pfEl) pfEl.textContent = metrics.profitFactor !== null ? metrics.profitFactor : "—";
     if (pfBadge) {
       const numPf = parseFloat(metrics.profitFactor);
@@ -693,65 +558,32 @@
         pfBadge.className = "px-1.5 py-0.5 rounded text-[10px] bg-neutral-900 text-neutral-400 font-medium border border-neutral-800";
       }
     }
-    if (pfSub) {
-      pfSub.textContent = isDay ? "Σ green days / |Σ red days|" : "Σ trade gains / |Σ trade losses|";
-    }
 
     // Avg PnL
-    const avgTitle = document.getElementById("metric-avg-pnl-title");
     const avgEl = document.getElementById("metric-avg-pnl");
-    const avgSub = document.getElementById("metric-avg-pnl-subtitle");
-    if (avgTitle) {
-      avgTitle.textContent = isDay ? "AVG PNL / DAY" : "AVG PNL / TRADE";
-    }
     if (avgEl) {
       if (metrics.avgPnl === null) {
         avgEl.textContent = "—";
-        avgEl.className = "text-xl xl:text-2xl font-bold tracking-tight text-white font-mono tabular-nums";
+        avgEl.className = "text-2xl font-bold tracking-tight text-white font-mono tabular-nums";
       } else {
         const val = toDisplayVal(metrics.avgPnl);
         const prefix = getCurrencyPrefix();
         const d = getCurrencyDecimals();
         const valStr = `${val >= 0 ? "+" : "-"}${prefix}${fmtNum(Math.abs(val), d)}`;
         avgEl.textContent = valStr;
-        avgEl.className = `text-xl xl:text-2xl font-bold tracking-tight font-mono tabular-nums ${metrics.avgPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`;
-      }
-    }
-    if (avgSub) {
-      if (totalCount > 0) {
-        avgSub.textContent = isDay
-          ? `Across ${totalCount} trading ${totalCount === 1 ? "day" : "days"}`
-          : `Across ${totalCount} ${totalCount === 1 ? "trade" : "trades"}`;
-      } else {
-        avgSub.textContent = "Across filtered range";
+        avgEl.className = `text-2xl font-bold tracking-tight font-mono tabular-nums ${metrics.avgPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`;
       }
     }
 
     // Streaks
     const winStrkEl = document.getElementById("metric-win-streak");
-    const winStrkUnit = document.getElementById("metric-win-streak-unit");
-    const winStrkSub = document.getElementById("metric-win-streak-subtitle");
     if (winStrkEl) {
       winStrkEl.textContent = metrics.longestWin !== null ? metrics.longestWin : "—";
     }
-    if (winStrkUnit) {
-      winStrkUnit.textContent = isDay ? "days" : "trades";
-    }
-    if (winStrkSub) {
-      winStrkSub.textContent = isDay ? "Consecutive green days" : "Consecutive winning trades";
-    }
 
     const lossStrkEl = document.getElementById("metric-loss-streak");
-    const lossStrkUnit = document.getElementById("metric-loss-streak-unit");
-    const lossStrkSub = document.getElementById("metric-loss-streak-subtitle");
     if (lossStrkEl) {
       lossStrkEl.textContent = metrics.longestLoss !== null ? metrics.longestLoss : "—";
-    }
-    if (lossStrkUnit) {
-      lossStrkUnit.textContent = isDay ? "days" : "trades";
-    }
-    if (lossStrkSub) {
-      lossStrkSub.textContent = isDay ? "Consecutive red days" : "Consecutive losing trades";
     }
 
     // Max Drawdown (MDD)
@@ -764,37 +596,29 @@
         const d = getCurrencyDecimals();
         if (metrics.mdd.val > 0) {
           mddEl.textContent = `-${prefix}${fmtNum(val, d)}`;
-          mddEl.className = "text-xl xl:text-2xl font-bold tracking-tight text-rose-400 font-mono tabular-nums";
+          mddEl.className = "text-2xl font-bold tracking-tight text-rose-400 font-mono tabular-nums";
         } else {
           mddEl.textContent = `${prefix}${d === 2 ? "0.00" : "0.0000"}`;
-          mddEl.className = "text-xl xl:text-2xl font-bold tracking-tight text-neutral-400 font-mono tabular-nums";
+          mddEl.className = "text-2xl font-bold tracking-tight text-neutral-400 font-mono tabular-nums";
         }
       } else {
         mddEl.textContent = "—";
-        mddEl.className = "text-xl xl:text-2xl font-bold tracking-tight text-white font-mono tabular-nums";
+        mddEl.className = "text-2xl font-bold tracking-tight text-white font-mono tabular-nums";
       }
     }
-    if (mddSub) {
-      if (metrics.mdd && metrics.mdd.val !== null) {
-        if (metrics.mdd.val > 0) {
-          mddSub.textContent = isDay ? "Daily-close peak-to-trough" : "Trade-level peak-to-trough";
-        } else {
-          mddSub.textContent = isDay ? "Zero drawdown across days" : "Zero drawdown across trades";
-        }
-      } else {
-        mddSub.textContent = "Max drop from peak equity";
-      }
+    if (mddSub && metrics.mdd && metrics.mdd.val !== null) {
+      mddSub.textContent = metrics.mdd.val > 0 ? "Peak-to-trough decline from ATH" : "Zero drawdown in period";
     }
 
     // Total Fees Paid & Fee Drag %
     const feeEl = document.getElementById("metric-total-fees");
     const feeBadge = document.getElementById("metric-fee-drag-badge");
     const feeSub = document.getElementById("metric-fee-subtitle");
-    const prefix = getCurrencyPrefix();
-    const d = getCurrencyDecimals();
     if (feeEl) {
       if (metrics.fees && metrics.fees.totalFees !== null) {
         const val = toDisplayVal(metrics.fees.totalFees);
+        const prefix = getCurrencyPrefix();
+        const d = getCurrencyDecimals();
         feeEl.textContent = `${prefix}${fmtNum(val, d)}`;
       } else {
         feeEl.textContent = "—";
@@ -810,14 +634,8 @@
       }
     }
     if (feeSub) {
-      const rawAvgFee = metrics.fees ? (isDay ? metrics.fees.avgPerDay : metrics.fees.avgPerTrade) : null;
-      const unitSuffix = isDay ? "day" : "trade";
-      if (rawAvgFee !== null && rawAvgFee !== undefined) {
-        const avgStr = `${prefix}${fmtNum(toDisplayVal(rawAvgFee), d)}/${unitSuffix}`;
-        feeSub.textContent =
-          metrics.fees.feeDrag !== null
-            ? `${metrics.fees.feeDrag.toFixed(1)}% drag · Avg ${avgStr}`
-            : `Avg ${avgStr}`;
+      if (metrics.fees && metrics.fees.feeDrag !== null) {
+        feeSub.textContent = `${metrics.fees.feeDrag.toFixed(1)}% of gross gains eaten by fees`;
       } else {
         feeSub.textContent = "Total commission paid to broker";
       }
@@ -830,16 +648,14 @@
       durEl.textContent = metrics.duration && metrics.duration.avg !== null ? fmtDuration(metrics.duration.avg) : "—";
     }
     if (durSub) {
-      const winLabel = isDay ? "Win Days" : "Win";
-      const lossLabel = isDay ? "Loss Days" : "Loss";
       if (metrics.duration && (metrics.duration.winAvg !== null || metrics.duration.lossAvg !== null)) {
         durSub.innerHTML = `
-          <span class="text-emerald-400">${winLabel}: ${fmtDuration(metrics.duration.winAvg)}</span>
+          <span class="text-emerald-400">Win: ${fmtDuration(metrics.duration.winAvg)}</span>
           <span class="text-neutral-600">|</span>
-          <span class="text-rose-400">${lossLabel}: ${fmtDuration(metrics.duration.lossAvg)}</span>
+          <span class="text-rose-400">Loss: ${fmtDuration(metrics.duration.lossAvg)}</span>
         `;
       } else {
-        durSub.textContent = `${winLabel}: — | ${lossLabel}: —`;
+        durSub.textContent = "Win: — | Loss: —";
       }
     }
   }
@@ -1896,7 +1712,6 @@
     state.calendarYear = parseInt(toDateParts[0], 10);
     state.calendarMonth = parseInt(toDateParts[1], 10);
 
-    setupBasisToggle();
     setupCurrencyToggle();
     fetchInrRate();
 
