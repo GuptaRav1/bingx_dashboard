@@ -4,7 +4,7 @@
  */
 
 (function () {
-  const CUTOFF_DATE = "2026-09-14";
+  const CUTOFF_DATE = "2026-12-09";
 
   // Application State (SYSTEM_DESIGN.md Section 9)
   const state = {

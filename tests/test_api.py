@@ -20,24 +20,24 @@ class TestTimeUtils(unittest.TestCase):
         self.assertRegex(today, r"^\d{4}-\d{2}-\d{2}$")
 
     def test_is_valid_date_str(self):
-        self.assertTrue(time_utils.is_valid_date_str("2026-09-14"))
+        self.assertTrue(time_utils.is_valid_date_str("2026-12-09"))
         self.assertFalse(time_utils.is_valid_date_str("2026-02-30"))
         self.assertFalse(time_utils.is_valid_date_str("invalid"))
         self.assertFalse(time_utils.is_valid_date_str(None))
 
     def test_date_str_to_ist_epoch(self):
-        # 2026-09-14 00:00:00 IST = 1789324200000 ms
-        start_ms = time_utils.date_str_to_ist_epoch("2026-09-14", end_of_day=False)
+        # 2026-12-09 00:00:00 IST = 1796754600000 ms
+        start_ms = time_utils.date_str_to_ist_epoch("2026-12-09", end_of_day=False)
         self.assertEqual(start_ms, config.CUTOFF_EPOCH_MS)
 
-        end_ms = time_utils.date_str_to_ist_epoch("2026-09-14", end_of_day=True)
+        end_ms = time_utils.date_str_to_ist_epoch("2026-12-09", end_of_day=True)
         # 23:59:59.999 is 86399999 ms later
         self.assertEqual(end_ms - start_ms, 86_399_999)
 
     def test_epoch_to_ist_str_and_day_of(self):
         date_str = time_utils.epoch_to_ist_str(config.CUTOFF_EPOCH_MS)
-        self.assertEqual(date_str, "2026-09-14")
-        self.assertEqual(time_utils.ist_day_of(config.CUTOFF_EPOCH_MS), "2026-09-14")
+        self.assertEqual(date_str, "2026-12-09")
+        self.assertEqual(time_utils.ist_day_of(config.CUTOFF_EPOCH_MS), "2026-12-09")
 
     def test_validate_and_clamp_range(self):
         today = time_utils.ist_today()
@@ -58,12 +58,12 @@ class TestTimeUtils(unittest.TestCase):
         self.assertEqual(c_to, today)
 
         # Clamping future to down to today
-        c_from, c_to, f_ts, t_ts = time_utils.validate_and_clamp_range("2026-09-14", "2099-12-31")
+        c_from, c_to, f_ts, t_ts = time_utils.validate_and_clamp_range("2026-12-09", "2099-12-31")
         self.assertEqual(c_to, today)
 
         # Invalid range after clamping (from > to)
         with self.assertRaises(ValueError) as ctx:
-            # from clamped to 2026-09-14, to is 2026-09-10 -> 2026-09-14 > 2026-09-10
+            # from clamped to 2026-12-09, to is 2026-09-10 -> 2026-12-09 > 2026-09-10
             time_utils.validate_and_clamp_range("2026-09-01", "2026-09-10")
         self.assertIn("invalid range: from > to", str(ctx.exception))
 
@@ -109,7 +109,7 @@ class TestApiRoutes(unittest.TestCase):
         self.assertEqual(res.get_json(), {"error": "missing from or to"})
 
         # Invalid date format
-        res = self.client.get("/api/positions?from=2026/09/14&to=2026-11-06")
+        res = self.client.get("/api/positions?from=2026/12/09&to=2026-12-10")
         self.assertEqual(res.status_code, 400)
         self.assertEqual(res.get_json(), {"error": "invalid date format"})
 
@@ -119,16 +119,17 @@ class TestApiRoutes(unittest.TestCase):
         self.assertEqual(res.get_json(), {"error": "invalid range: from > to"})
 
         # Valid range
-        res = self.client.get("/api/positions?from=2026-09-14&to=2026-11-06")
+        today = time_utils.ist_today()
+        res = self.client.get(f"/api/positions?from=2026-12-09&to={today}")
         self.assertEqual(res.status_code, 200)
         self.assertIsInstance(res.get_json(), list)
 
     def test_get_positions_data(self):
         # Insert a position within range and one outside range
-        # 2026-09-15 12:00:00 IST
-        ts_in = time_utils.date_str_to_ist_epoch("2026-09-15") + 12 * 3600 * 1000
-        # 2026-08-01 12:00:00 IST (outside default cutoff)
-        ts_out = time_utils.date_str_to_ist_epoch("2026-08-01") + 12 * 3600 * 1000
+        # 2026-12-09 12:00:00 IST
+        ts_in = time_utils.date_str_to_ist_epoch("2026-12-09") + 12 * 3600 * 1000
+        # 2026-12-01 12:00:00 IST (outside default cutoff)
+        ts_out = time_utils.date_str_to_ist_epoch("2026-12-01") + 12 * 3600 * 1000
 
         self.db_conn.execute(
             """
@@ -152,7 +153,8 @@ class TestApiRoutes(unittest.TestCase):
         )
         self.db_conn.commit()
 
-        res = self.client.get("/api/positions?from=2026-09-14&to=2026-09-20")
+        today = time_utils.ist_today()
+        res = self.client.get(f"/api/positions?from=2026-12-09&to={today}")
         self.assertEqual(res.status_code, 200)
         positions = res.get_json()
         self.assertEqual(len(positions), 1)

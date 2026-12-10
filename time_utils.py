@@ -63,7 +63,7 @@ def ist_day_of(epoch_ms: int) -> str:
 def validate_and_clamp_range(from_str: Optional[str], to_str: Optional[str]) -> tuple[str, str, int, int]:
     """
     Validates and clamps date range per PRD Section 9.2 and SYSTEM_DESIGN.md Section 5.2.
-    - from >= 2026-09-14 (clamps up to CUTOFF_DATE)
+    - from >= 2026-12-09 (clamps up to CUTOFF_DATE)
     - to <= today (IST) (clamps down to ist_today())
     - If from > to after clamping -> raises ValueError("invalid range: from > to")
     

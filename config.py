@@ -18,10 +18,10 @@ BINGX_BASE_URL = os.getenv("BINGX_BASE_URL", "https://open-api.bingx.com").rstri
 BINGX_API_KEY = os.getenv("BINGX_API_KEY", "").strip()
 BINGX_API_SECRET = os.getenv("BINGX_API_SECRET", "").strip()
 
-# Trading cutoff: 2026-09-14 00:00:00 IST (UTC+05:30)
-# 2026-09-13 18:30:00 UTC = 1789324200000 ms
-CUTOFF_DATE = "2026-09-14"
-CUTOFF_EPOCH_MS = 1789324200000
+# Trading cutoff: 2026-12-09 00:00:00 IST (UTC+05:30)
+# 2026-12-08 18:30:00 UTC = 1796754600000 ms
+CUTOFF_DATE = "2026-12-09"
+CUTOFF_EPOCH_MS = 1796754600000
 
 # Retention and windowing constants (PRD §5.1, §7.1)
 HISTORY_DAYS = 89

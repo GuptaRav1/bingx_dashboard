@@ -60,7 +60,7 @@ class TestApp(unittest.TestCase):
 
     def test_positions_endpoint(self):
         today = time_utils.ist_today()
-        r = self.client.get(f"/api/positions?from=2026-09-14&to={today}")
+        r = self.client.get(f"/api/positions?from=2026-12-09&to={today}")
         self.assertEqual(r.status_code, 200)
         self.assertIsInstance(r.get_json(), list)
 
